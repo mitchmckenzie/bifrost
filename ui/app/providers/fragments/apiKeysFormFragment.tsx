@@ -240,8 +240,11 @@ export function ApiKeyFormFragment({ control, providerName, form }: Props) {
 							<FormItem>
 								<FormLabel>Region (Required)</FormLabel>
 								<FormControl>
-									<Input placeholder="us-central1 or env.VERTEX_REGION" {...field} />
+									<Input placeholder='us-central1, europe-west1, or "global" for global endpoint' {...field} />
 								</FormControl>
+								<FormDescription>
+									Use "global" for the global endpoint or specify a region like "us-central1"
+								</FormDescription>
 								<FormMessage />
 							</FormItem>
 						)}

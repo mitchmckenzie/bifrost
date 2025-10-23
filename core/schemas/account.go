@@ -28,11 +28,13 @@ type AzureKeyConfig struct {
 // It contains Vertex-specific settings required for authentication and service access.
 type VertexKeyConfig struct {
 	ProjectID       string `json:"project_id,omitempty"`
-	Region          string `json:"region,omitempty"`
+	Region          string `json:"region,omitempty"` // Use "global" for global endpoint or specific region like "us-central1"
 	AuthCredentials string `json:"auth_credentials,omitempty"`
 }
 
 // NOTE: To use Vertex IAM role authentication, set AuthCredentials to empty string.
+// NOTE: When Region is set to "global", requests will use the global endpoint (aiplatform.googleapis.com)
+// instead of regional endpoints (region-aiplatform.googleapis.com). For regional endpoints, specify a region like "us-central1".
 
 // BedrockKeyConfig represents the AWS Bedrock-specific configuration.
 // It contains AWS-specific settings required for authentication and service access.

@@ -83,6 +83,21 @@ func NewVertexProvider(config *schemas.ProviderConfig, logger schemas.Logger) (*
 
 const cloudPlatformScope = "https://www.googleapis.com/auth/cloud-platform"
 
+// getVertexBaseURL constructs the base URL for Vertex AI API requests.
+// When region is "global", returns the global endpoint (aiplatform.googleapis.com).
+// Otherwise, returns the regional endpoint (region-aiplatform.googleapis.com).
+func getVertexBaseURL(region string) string {
+	if region == "global" {
+		return "https://aiplatform.googleapis.com"
+	}
+	return fmt.Sprintf("https://%s-aiplatform.googleapis.com", region)
+}
+
+// buildVertexOpenAPIURL constructs the URL for OpenAPI-compatible endpoints
+func buildVertexOpenAPIURL(baseURL, projectID, region string) string {
+	return fmt.Sprintf("%s/v1/projects/%s/locations/%s/endpoints/openapi/chat/completions", baseURL, projectID, region)
+}
+
 // getAuthClient returns an authenticated HTTP client for Vertex AI API requests.
 // This function implements client pooling to avoid creating and authenticating
 // clients for every request, which significantly improves performance by:
@@ -202,10 +217,22 @@ func (provider *VertexProvider) ChatCompletion(ctx context.Context, key schemas.
 		return nil, newConfigurationError("region is not set in key config", schemas.Vertex)
 	}
 
-	url := fmt.Sprintf("https://%s-aiplatform.googleapis.com/v1beta1/projects/%s/locations/%s/endpoints/openapi/chat/completions", region, projectID, region)
+	baseURL := getVertexBaseURL(region)
 
+	// Log which endpoint is being used
+	if region == "global" {
+		provider.logger.Debug("Using global Vertex AI endpoint: %s", baseURL)
+	} else {
+		provider.logger.Debug("Using regional Vertex AI endpoint: %s (region: %s)", baseURL, region)
+	}
+
+	var url string
 	if strings.Contains(request.Model, "claude") {
-		url = fmt.Sprintf("https://%s-aiplatform.googleapis.com/v1/projects/%s/locations/%s/publishers/anthropic/models/%s:rawPredict", region, projectID, region, request.Model)
+		// Anthropic models use a different URL structure
+		url = fmt.Sprintf("%s/v1/projects/%s/locations/%s/publishers/anthropic/models/%s:rawPredict", baseURL, projectID, region, request.Model)
+	} else {
+		// OpenAPI-compatible endpoint
+		url = buildVertexOpenAPIURL(baseURL, projectID, region)
 	}
 
 	// Create request
@@ -370,6 +397,17 @@ func (provider *VertexProvider) ChatCompletionStream(ctx context.Context, postHo
 		return nil, newBifrostOperationError("error creating auth client", err, schemas.Vertex)
 	}
 
+	baseURL := getVertexBaseURL(region)
+
+	// Log which endpoint is being used
+	if region == "global" {
+		provider.logger.Debug("Using global Vertex AI endpoint for streaming: %s", baseURL)
+		// Note: Global endpoint may not support all streaming features for non-Claude models
+		// Consider using a regional endpoint (e.g., us-central1) for better streaming support
+	} else {
+		provider.logger.Debug("Using regional Vertex AI endpoint for streaming: %s (region: %s)", baseURL, region)
+	}
+
 	if strings.Contains(request.Model, "claude") {
 		// Use Anthropic-style streaming for Claude models
 		reqBody := anthropic.ToAnthropicChatCompletionRequest(request)
@@ -391,7 +429,7 @@ func (provider *VertexProvider) ChatCompletionStream(ctx context.Context, postHo
 		delete(requestBody, "model")
 		delete(requestBody, "region")
 
-		url := fmt.Sprintf("https://%s-aiplatform.googleapis.com/v1/projects/%s/locations/%s/publishers/anthropic/models/%s:streamRawPredict", region, projectID, region, request.Model)
+		url := fmt.Sprintf("%s/v1/projects/%s/locations/%s/publishers/anthropic/models/%s:streamRawPredict", baseURL, projectID, region, request.Model)
 
 		// Prepare headers for Vertex Anthropic
 		headers := map[string]string{
@@ -414,7 +452,7 @@ func (provider *VertexProvider) ChatCompletionStream(ctx context.Context, postHo
 			provider.logger,
 		)
 	} else {
-		url := fmt.Sprintf("https://%s-aiplatform.googleapis.com/v1beta1/projects/%s/locations/%s/endpoints/openapi/chat/completions", region, projectID, region)
+		url := buildVertexOpenAPIURL(baseURL, projectID, region)
 		authHeader := map[string]string{}
 		if key.Value != "" {
 			authHeader["Authorization"] = "Bearer " + key.Value
@@ -497,9 +535,19 @@ func (provider *VertexProvider) handleVertexEmbedding(ctx context.Context, model
 		return nil, newBifrostOperationError(schemas.ErrProviderJSONMarshaling, err, schemas.Vertex)
 	}
 
+	region := key.VertexKeyConfig.Region
+	baseURL := getVertexBaseURL(region)
+
+	// Log which endpoint is being used
+	if region == "global" {
+		provider.logger.Debug("Using global Vertex AI endpoint for embeddings: %s", baseURL)
+	} else {
+		provider.logger.Debug("Using regional Vertex AI endpoint for embeddings: %s (region: %s)", baseURL, region)
+	}
+
 	// Build the native Vertex embedding API endpoint
-	url := fmt.Sprintf("https://%s-aiplatform.googleapis.com/v1/projects/%s/locations/%s/publishers/google/models/%s:predict",
-		key.VertexKeyConfig.Region, key.VertexKeyConfig.ProjectID, key.VertexKeyConfig.Region, model)
+	url := fmt.Sprintf("%s/v1/projects/%s/locations/%s/publishers/google/models/%s:predict",
+		baseURL, key.VertexKeyConfig.ProjectID, region, model)
 
 	// Create request
 	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(jsonBody))
